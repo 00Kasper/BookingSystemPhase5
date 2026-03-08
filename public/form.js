@@ -47,12 +47,6 @@ function clearFormMessage() {
   el.classList.add("hidden");
 }
 
-// Timestamp (for logging)
-function timestamp() {
-  const now = new Date();
-  return now.toISOString().replace("T", " ").replace("Z", "");
-}
-
 /**
  * Try to read JSON from the response.
  * If JSON is not available, return a best-effort object including raw text.
@@ -84,7 +78,7 @@ async function readResponseBody(response) {
  */
 function buildValidationMessage(errors) {
   if (!Array.isArray(errors) || errors.length === 0) {
-    return "Validation failed. Please check your input fields.";
+    return "Your input could not be accepted. Please check the fields and try again.";
   }
 
   const lines = errors.map((e) => {
@@ -93,7 +87,7 @@ function buildValidationMessage(errors) {
     return `• ${field}: ${msg}`;
   });
 
-  return `Your request was blocked by server-side validation:\n\n${lines.join("\n")}`;
+  return `Your input could not be accepted.\n\nPlease correct the fields below and try again.\n\n${lines.join("\n")}`;
 }
 
 /**
@@ -135,6 +129,7 @@ async function onSubmit(event) {
 
   try {
     clearFormMessage();
+
     const response = await fetch("/api/resources", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -148,19 +143,20 @@ async function onSubmit(event) {
     // Error handling by HTTP status
     // -----------------------------------------
     if (!response.ok) {
-      // 400 = server-side validation errors (we expect errors[])
+      // 400 = server-side validation errors
       if (response.status === 400) {
         const msg = buildValidationMessage(body?.errors);
         showFormMessage("error", msg);
         return;
       }
 
-      // 409 = duplicate resourceName (our new feature)
+      // 409 = duplicate resourceName
       if (response.status === 409) {
-        const msg =
-          body?.details ||
-          "A resource with the same name already exists. Please choose another name.";
-        showFormMessage("info", `Duplicate blocked (409):\n\n${msg}`);
+        const msg = body?.details
+          ? `This resource already exists.\n\n${body.details}\n\nPlease change the resource name or check the existing resource list before trying again.`
+          : "This resource already exists.\n\nPlease change the resource name or check the existing resource list before trying again.";
+
+        showFormMessage("info", msg);
         return;
       }
 
@@ -172,16 +168,16 @@ async function onSubmit(event) {
     // -----------------------------------------
     // Success handling (2xx)
     // -----------------------------------------
-    // We expect: { ok: true, data: {...} }
     const createdAtIso = body?.data?.created_at || "";
     const createdAt = createdAtIso
       ? createdAtIso.replace("T", " ").replace("Z", "")
       : "";
 
     const msgLines = [];
-    msgLines.push(`Name ➡️ ${body?.data?.name ?? ""}`);
-    if (createdAt) msgLines.push(`Created at ➡️ ${createdAt}`);
-    msgLines.push(`ID in database ➡️ ${body?.data?.id ?? ""}`);
+    msgLines.push("Resource added successfully.");
+    msgLines.push(`Name: ${body?.data?.name ?? ""}`);
+    if (createdAt) msgLines.push(`Created at: ${createdAt}`);
+    msgLines.push(`ID in database: ${body?.data?.id ?? ""}`);
 
     const msg = msgLines.join("\n");
     showFormMessage("success", msg);
@@ -190,13 +186,14 @@ async function onSubmit(event) {
     if (typeof window.onResourceActionSuccess === "function") {
       window.onResourceActionSuccess({
         action: actionValue,
-        data: "success"
+        data: "success",
       });
     }
-
   } catch (err) {
-    // Network errors, CORS issues, server unreachable, etc.
     console.error("POST error:", err);
-    showFormMessage("error", "Network error: Could not reach the server. Check your environment and try again.");
+    showFormMessage(
+      "error",
+      "Network error: Could not reach the server. Check your environment and try again."
+    );
   }
 }
